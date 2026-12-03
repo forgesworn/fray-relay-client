@@ -6,6 +6,8 @@ subscriptions open across reconnects, publishes events and reports which
 relays acknowledged them, and can answer NIP-42 authentication challenges.
 Relay order, health and backoff come from the `fray-relays` crate.
 
+**Needs:** Rust, as a git dependency. Internet access to Nostr relays you choose; a Nostr signer only for NIP-42 authentication and signed publishing. No money, no account.
+
 ## What it offers
 
 - `fetch_live(urls, filters, timeout)`: a one-shot read for a caller with no

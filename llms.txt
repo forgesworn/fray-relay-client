@@ -2,6 +2,8 @@
 
 > Rust Nostr relay client with bounded verified reads, standing subscriptions, publish acknowledgements and NIP-42 authentication.
 
+Needs: Rust, as a git dependency. Internet access to Nostr relays you choose; a Nostr signer only for NIP-42 authentication and signed publishing. No money, no account.
+
 ## Documentation
 
 - [Rust integration](https://github.com/forgesworn/fray-relay-client/blob/main/README.md): Client API, relay health, request limits and the in-memory test relay.
