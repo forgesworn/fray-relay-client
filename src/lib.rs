@@ -859,6 +859,10 @@ impl WsRelaySet {
     fn start_with(pool: Arc<RelayPool>, urls: &[String], fallback: bool, auth: Option<AuthSigner>) -> Self {
         // rustls needs a process-wide crypto provider for wss://. Installing
         // one fails harmlessly when the app (or another crate) already did.
+        // ring stays the provider: aws-lc-rs, which rustls now recommends for
+        // post-quantum key exchange, needs a C toolchain on every target we
+        // cross-build for (Android, wasm).
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let urls = pool.order(urls);
         let workers = urls.iter().map(|u| (u.clone(), spawn_worker(u, &pool, &auth))).collect();
