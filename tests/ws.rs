@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use fray_relay_client::{Connector, FakeNetwork, RelayMsg, SubStatus, WsConnector, fetch};
 use futures_util::{SinkExt, StreamExt};
-use nostr::{EventBuilder, Filter, Keys, Kind};
+use nostr::prelude::{EventBuilder, Filter, Keys, Kind};
+use nostr::prelude::FinalizeEvent;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
@@ -52,7 +53,7 @@ fn serve(net: FakeNetwork, rt: &tokio::runtime::Runtime) -> String {
                     let Ok(Value::Array(a)) = serde_json::from_str::<Value>(&text) else { continue };
                     match a.first().and_then(|v| v.as_str()) {
                         Some("EVENT") => {
-                            let Ok(ev) = serde_json::from_value::<nostr::Event>(a[1].clone()) else { continue };
+                            let Ok(ev) = serde_json::from_value::<nostr::prelude::Event>(a[1].clone()) else { continue };
                             let ok = net.hub(RELAY).publish(&ev);
                             let _ = out_tx.send(json!(["OK", ev.id.to_hex(), ok, ""]).to_string());
                         }
@@ -105,7 +106,7 @@ fn publish_fetch_and_live_subscription_over_websockets() {
     let a = WsConnector.connect(std::slice::from_ref(&url));
     let b = WsConnector.connect(std::slice::from_ref(&url));
     let keys = Keys::generate();
-    let stored = EventBuilder::new(Kind::Metadata, r#"{"name":"x"}"#).sign_with_keys(&keys).unwrap();
+    let stored = EventBuilder::new(Kind::Metadata, r#"{"name":"x"}"#).finalize(&keys).unwrap();
     a.publish(&stored);
     let f = Filter::new().kind(Kind::Metadata).author(keys.public_key());
     let got = wait_for(T, "stored event", || {
@@ -117,7 +118,7 @@ fn publish_fetch_and_live_subscription_over_websockets() {
     let mut sub = b.subscribe(vec![Filter::new().kind(Kind::TextNote).author(keys.public_key())]);
     let first = wait_for(T, "eose", || sub.try_recv());
     assert!(matches!(first, RelayMsg::Eose));
-    let live = EventBuilder::text_note("hello").sign_with_keys(&keys).unwrap();
+    let live = EventBuilder::new(Kind::TextNote, "hello").finalize(&keys).unwrap();
     a.publish(&live);
     let got = wait_for(T, "live event", || sub.try_recv());
     let RelayMsg::Event(ev) = got else { panic!() };
@@ -233,7 +234,7 @@ enum Challenge {
 /// A relay that challenges (when `when` says) and closes every REQ `auth-required`
 /// until the client has answered with a good kind 22242 event (or says no to
 /// the answer, if `accept` is false). It then serves one stored event.
-fn serve_auth(rt: &tokio::runtime::Runtime, stored: nostr::Event, reply: Reply, when: Challenge, challenge: &str) -> (String, Seen) {
+fn serve_auth(rt: &tokio::runtime::Runtime, stored: nostr::prelude::Event, reply: Reply, when: Challenge, challenge: &str) -> (String, Seen) {
     let listener = rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let seen: Seen = Arc::default();
@@ -254,7 +255,7 @@ fn serve_auth(rt: &tokio::runtime::Runtime, stored: nostr::Event, reply: Reply, 
                     let Ok(Value::Array(a)) = serde_json::from_str::<Value>(&t) else { continue };
                     let reply = match a.first().and_then(|v| v.as_str()) {
                         Some("AUTH") => {
-                            let ev: nostr::Event = serde_json::from_value(a[1].clone()).unwrap();
+                            let ev: nostr::prelude::Event = serde_json::from_value(a[1].clone()).unwrap();
                             let tag = |name: &str| ev.tags.iter().find(|t| t.as_slice().first().map(String::as_str) == Some(name)).and_then(|t| t.as_slice().get(1).cloned());
                             let good = ev.kind == Kind::Authentication
                                 && ev.verify().is_ok()
@@ -319,7 +320,7 @@ fn a_challenge_just_before_the_closed_is_answered_without_the_request_showing_as
 fn a_request_shown_closed_before_the_challenge_stays_closed() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let keys = Keys::generate();
-    let stored = EventBuilder::text_note("x").sign_with_keys(&Keys::generate()).unwrap();
+    let stored = EventBuilder::new(Kind::TextNote, "x").finalize(&Keys::generate()).unwrap();
     let (url, seen) = serve_auth(&rt, stored, Reply::Accept, Challenge::AfterClosed, CHALLENGE);
     let set = fray_relay_client::AuthConnector::new(fray_relay_client::auth_signer(keys.clone())).connect(std::slice::from_ref(&url));
     let mut sub = set.subscribe(vec![Filter::new().kind(Kind::TextNote)]);
@@ -346,7 +347,7 @@ fn a_relay_that_says_no_closes_the_held_request_at_once() {
 
 fn held_ends_closed(reply: Reply, within: Duration) {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let stored = EventBuilder::text_note("x").sign_with_keys(&Keys::generate()).unwrap();
+    let stored = EventBuilder::new(Kind::TextNote, "x").finalize(&Keys::generate()).unwrap();
     let (url, _seen) = serve_auth(&rt, stored, reply, Challenge::BeforeClosed, CHALLENGE);
     let set = fray_relay_client::AuthConnector::new(fray_relay_client::auth_signer(Keys::generate())).connect(std::slice::from_ref(&url));
     let t0 = Instant::now();
@@ -365,7 +366,7 @@ fn held_ends_closed(reply: Reply, within: Duration) {
 fn an_odd_challenge_is_not_answered() {
     for challenge in ["".to_string(), "x".repeat(300), "tab\there".to_string(), "caf\u{e9}".to_string()] {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let stored = EventBuilder::text_note("x").sign_with_keys(&Keys::generate()).unwrap();
+        let stored = EventBuilder::new(Kind::TextNote, "x").finalize(&Keys::generate()).unwrap();
         let (url, seen) = serve_auth(&rt, stored, Reply::Accept, Challenge::OnConnect, &challenge);
         let set = fray_relay_client::AuthConnector::new(fray_relay_client::auth_signer(Keys::generate())).connect(std::slice::from_ref(&url));
         let mut sub = set.subscribe(vec![Filter::new().kind(Kind::TextNote)]);
@@ -378,7 +379,7 @@ fn an_odd_challenge_is_not_answered() {
 fn answered(when: Challenge) {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let keys = Keys::generate();
-    let stored = EventBuilder::text_note("held back").sign_with_keys(&Keys::generate()).unwrap();
+    let stored = EventBuilder::new(Kind::TextNote, "held back").finalize(&Keys::generate()).unwrap();
     let (url, seen) = serve_auth(&rt, stored.clone(), Reply::Accept, when, CHALLENGE);
     let set = fray_relay_client::AuthConnector::new(fray_relay_client::auth_signer(keys.clone())).connect(std::slice::from_ref(&url));
     let mut sub = set.subscribe(vec![Filter::new().kind(Kind::TextNote)]);
@@ -402,7 +403,7 @@ fn answered(when: Challenge) {
 #[test]
 fn the_stock_connector_does_not_answer_an_auth_challenge() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let stored = EventBuilder::text_note("x").sign_with_keys(&Keys::generate()).unwrap();
+    let stored = EventBuilder::new(Kind::TextNote, "x").finalize(&Keys::generate()).unwrap();
     let (url, seen) = serve_auth(&rt, stored, Reply::Accept, Challenge::OnConnect, CHALLENGE);
     let set = WsConnector.connect(std::slice::from_ref(&url));
     let mut sub = set.subscribe(vec![Filter::new().kind(Kind::TextNote)]);
@@ -417,7 +418,7 @@ fn the_stock_connector_does_not_answer_an_auth_challenge() {
 #[test]
 fn a_refused_authentication_leaves_the_request_closed() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let stored = EventBuilder::text_note("x").sign_with_keys(&Keys::generate()).unwrap();
+    let stored = EventBuilder::new(Kind::TextNote, "x").finalize(&Keys::generate()).unwrap();
     let (url, seen) = serve_auth(&rt, stored, Reply::Refuse, Challenge::OnConnect, CHALLENGE);
     let set = fray_relay_client::AuthConnector::new(fray_relay_client::auth_signer(Keys::generate())).connect(std::slice::from_ref(&url));
     let mut sub = set.subscribe(vec![Filter::new().kind(Kind::TextNote)]);

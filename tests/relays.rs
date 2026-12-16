@@ -11,7 +11,8 @@ use fray_relay_client::{
     Connector, FakeNetwork, PoolConnector, Relay, RelayMsg, WsRelaySet, fetch, fetch_first, fetch_report,
 };
 use futures_util::{SinkExt, StreamExt};
-use nostr::{Event, EventBuilder, Filter, Keys, Kind};
+use nostr::prelude::{Event, EventBuilder, Filter, Keys, Kind};
+use nostr::prelude::FinalizeEvent;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
@@ -39,7 +40,7 @@ fn eventually<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 }
 
 fn note(content: &str, keys: &Keys) -> Event {
-    EventBuilder::new(Kind::TextNote, content).sign_with_keys(keys).unwrap()
+    EventBuilder::new(Kind::TextNote, content).finalize(keys).unwrap()
 }
 
 /// A loopback relay backed by an in-memory store.
@@ -360,7 +361,7 @@ fn signer_requests_reach_every_approved_relay_despite_content_write_ranking() {
     pool.record_failure(&urls[0], "temporarily unavailable");
     let s = set(&pool, &urls, true);
     let keys = Keys::generate();
-    let request = |content| EventBuilder::new(Kind::NostrConnect, content).sign_with_keys(&keys).unwrap();
+    let request = |content| EventBuilder::new(Kind::NostrConnect, content).finalize(&keys).unwrap();
     let unacked = request("first encrypted request");
     s.publish(&unacked);
     let acked = request("second encrypted request");

@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use decented_relays::RelayPool;
 use futures_util::{SinkExt, StreamExt};
 use nostr::filter::MatchEventOptions;
-use nostr::{Event, EventBuilder, Filter, Keys, Kind, RelayUrl};
+use nostr::prelude::{ClientAuthentication, Event, FinalizeEvent, Filter, Keys, Kind, RelayUrl};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
@@ -313,7 +313,7 @@ async fn fetch_round(relay: &dyn Relay, filters: Vec<Filter>, timeout: Duration,
     let want = sub.relays();
     let (mut eose, mut refused) = (0, false);
     let mut out: Vec<Event> = Vec::new();
-    let mut seen: std::collections::HashSet<nostr::EventId> = std::collections::HashSet::new();
+    let mut seen: std::collections::HashSet<nostr::prelude::EventId> = std::collections::HashSet::new();
     let deadline = tokio::time::Instant::now() + timeout;
     while eose < want {
         match tokio::time::timeout_at(deadline, sub.recv()).await {
@@ -434,11 +434,11 @@ impl FakeRelayHub {
         } else if kind.is_ephemeral() {
             // delivered, never stored
         } else if kind.is_replaceable() || kind.is_addressable() {
-            let d = ev.tags.identifier().unwrap_or("").to_string();
+            let d = ev.tags.identifier().unwrap_or_default();
             let same = |e: &Event| {
                 e.pubkey == ev.pubkey
                     && e.kind == kind
-                    && (!kind.is_addressable() || e.tags.identifier().unwrap_or("") == d)
+                    && (!kind.is_addressable() || e.tags.identifier().unwrap_or_default() == d)
             };
             if g.stored.iter().any(|e| same(e) && e.created_at > ev.created_at) {
                 return false;
@@ -642,7 +642,7 @@ fn apply_deletion(stored: &mut Vec<Event>, del: &Event) {
         if ids.iter().any(|i| *i == e.id.to_hex()) {
             return false;
         }
-        let coord = format!("{}:{}:{}", e.kind.as_u16(), e.pubkey.to_hex(), e.tags.identifier().unwrap_or(""));
+        let coord = format!("{}:{}:{}", e.kind.as_u16(), e.pubkey.to_hex(), e.tags.identifier().unwrap_or_default());
         !(coords.contains(&coord) && e.created_at <= del.created_at)
     });
 }
@@ -753,7 +753,7 @@ pub type AuthSigner = Arc<dyn Fn(&str, &str) -> Option<Event> + Send + Sync>;
 pub fn auth_signer(keys: Keys) -> AuthSigner {
     Arc::new(move |url, challenge| {
         let url = RelayUrl::parse(url).ok()?;
-        EventBuilder::auth(challenge, url).sign_with_keys(&keys).ok()
+        ClientAuthentication::new(challenge, url).finalize(&keys).ok()
     })
 }
 
