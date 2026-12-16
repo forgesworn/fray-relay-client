@@ -35,6 +35,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
+mod strict_hex;
 mod task;
 pub use task::{Task, runtime};
 
@@ -1095,9 +1096,9 @@ fn parse_frame(text: &str) -> Frame {
     let s = |i: usize| arr.get(i).and_then(|x| x.as_str()).map(str::to_string);
     match arr.first().and_then(|x| x.as_str()) {
         Some("EVENT") => match (s(1), arr.get(2)) {
-            (Some(id), Some(v)) => match serde_json::from_value::<Event>(v.clone()) {
-                Ok(ev) => Frame::Event(id, Box::new(ev)),
-                Err(_) => Frame::Other,
+            (Some(id), Some(v)) => match strict_hex::event(v) {
+                Some(ev) => Frame::Event(id, Box::new(ev)),
+                None => Frame::Other,
             },
             _ => Frame::Other,
         },
@@ -1595,5 +1596,17 @@ mod tests {
         let report = rt.block_on(fetch_unless_refused(&late, filters, Duration::from_secs(5)));
         assert!(late.pool.failing(&url), "the hang-up was recorded");
         assert_eq!(report.answered, 0, "{report:?}");
+    }
+
+    #[test]
+    fn relay_events_with_wrong_length_hex_are_dropped() {
+        let ev = nostr::prelude::EventBuilder::new(Kind::TextNote, "x").finalize(&Keys::generate()).unwrap();
+        let mut v = serde_json::to_value(&ev).unwrap();
+        assert!(matches!(parse_frame(&json!(["EVENT", "s", v.clone()]).to_string()), Frame::Event(..)));
+        let pk = ev.pubkey.to_hex();
+        for bad in [String::new(), pk[..62].to_string(), format!("{pk}ab")] {
+            v["pubkey"] = bad.clone().into();
+            assert!(matches!(parse_frame(&json!(["EVENT", "s", v.clone()]).to_string()), Frame::Other), "{bad:?}");
+        }
     }
 }
