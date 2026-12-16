@@ -12,7 +12,7 @@ repository = "https://github.com/forgesworn/fray-relay-client"
 decented-relays = { package = "fray-relays", git = "https://github.com/forgesworn/fray", rev = "4943413bb86a329c3ad9cc3180c02fd9186ef2ce" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 log = "0.4"
-nostr = "=0.44.8"
+nostr = { version = "=0.45.11", features = ["os-rng"] }
 # TLS for wss:// relays.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde_json = "1"
